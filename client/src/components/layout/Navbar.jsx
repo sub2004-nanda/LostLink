@@ -11,6 +11,11 @@ export default function Navbar() {
         <Link to="/" className="mr-auto text-lg font-bold text-slate-900">LostLink</Link>
         {user ? (
           <>
+            <Link to="/browse">Browse</Link>
+            <Link to="/report/lost">Report lost</Link>
+            <Link to="/report/found">Report found</Link>
+            <Link to="/my-reports">My reports</Link>
+            <Link to="/my-claims">My claims</Link>
             <Link to="/dashboard">Dashboard</Link>
             <Button type="button" onClick={logout}>Log out</Button>
           </>
