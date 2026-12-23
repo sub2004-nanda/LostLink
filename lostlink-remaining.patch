@@ -1,0 +1,912 @@
+diff --git a/README.md b/README.md
+index 1e633dd..6f5362e 100644
+--- a/README.md
++++ b/README.md
+@@ -22,3 +22,24 @@ In Windows Command Prompt use `copy` instead of `cp`.
+ 
+ API: http://localhost:5000/api/health
+ App: http://localhost:5173
++
++## Features
++Accounts, lost and found reports, search and filters, matching suggestions, claims with
++approve or reject, contact reveal after approval, return tracking and a dashboard.
++
++## Settings
++`server/.env` also needs `JWT_SECRET` (32+ random characters).
++
++## Architecture
++React (Vite, Tailwind) calls an Express REST API in MVC form (routes, middleware,
++controllers, Mongoose models) backed by MongoDB Atlas. A user owns many items; an item
++has many claims. Email and phone are shown only to both sides of an approved claim.
++
++## Test
++With the server running: `cd server`, then `node scripts/test-auth.mjs` and
++`node scripts/test-flow.mjs`.
++
++## Screenshots
++Capture Home, Register, Dashboard, Browse with filters, a report form, item details with
++matches and claims, and a phone-width view. Save them in `docs/screenshots/` and link them
++here, for example `![Browse](docs/screenshots/browse.png)`. Do not show real contact details.
+diff --git a/client/src/App.jsx b/client/src/App.jsx
+index 6f73168..5f79659 100644
+--- a/client/src/App.jsx
++++ b/client/src/App.jsx
+@@ -1,9 +1,14 @@
+ import { Navigate, Route, Routes } from 'react-router';
+ import AppLayout from './components/layout/AppLayout.jsx';
++import Browse from './pages/Browse.jsx';
+ import Dashboard from './pages/Dashboard.jsx';
+ import Home from './pages/Home.jsx';
++import ItemDetails from './pages/ItemDetails.jsx';
+ import Login from './pages/Login.jsx';
++import MyClaims from './pages/MyClaims.jsx';
++import MyReports from './pages/MyReports.jsx';
+ import Register from './pages/Register.jsx';
++import ReportItem from './pages/ReportItem.jsx';
+ import ProtectedRoute, { GuestRoute } from './routes/ProtectedRoute.jsx';
+ 
+ export default function App() {
+@@ -17,6 +22,12 @@ export default function App() {
+         </Route>
+         <Route element={<ProtectedRoute />}>
+           <Route path="dashboard" element={<Dashboard />} />
++          <Route path="browse" element={<Browse />} />
++          <Route path="items/:id" element={<ItemDetails />} />
++          <Route path="items/:id/edit" element={<ReportItem />} />
++          <Route path="report/:type" element={<ReportItem />} />
++          <Route path="my-reports" element={<MyReports />} />
++          <Route path="my-claims" element={<MyClaims />} />
+         </Route>
+         <Route path="*" element={<Navigate to="/" replace />} />
+       </Route>
+diff --git a/client/src/components/claims/Contacts.jsx b/client/src/components/claims/Contacts.jsx
+new file mode 100644
+index 0000000..c454cd6
+--- /dev/null
++++ b/client/src/components/claims/Contacts.jsx
+@@ -0,0 +1,12 @@
++import useFetch from '../../hooks/useFetch.js';
++
++export default function Contacts({ claimId }) {
++  const { data, error } = useFetch(`/claims/${claimId}/contact`);
++  if (error) return <p role="alert">{error}</p>;
++  if (!data) return <p>Loading contacts…</p>;
++  return ['reporter', 'claimant'].map((who) => (
++    <p key={who} className="break-words text-sm">
++      <b className="capitalize">{who}:</b> {data[who].name}, {data[who].email} {data[who].phone}
++    </p>
++  ));
++}
+diff --git a/client/src/components/items/Fields.jsx b/client/src/components/items/Fields.jsx
+new file mode 100644
+index 0000000..08e9189
+--- /dev/null
++++ b/client/src/components/items/Fields.jsx
+@@ -0,0 +1,22 @@
++export const control = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2';
++
++export function Select({ label, options = [], empty, ...props }) {
++  return (
++    <label className="block text-sm font-medium">
++      {label}
++      <select className={control} {...props}>
++        <option value="">{empty}</option>
++        {options.map((o) => <option key={o}>{o}</option>)}
++      </select>
++    </label>
++  );
++}
++
++export function TextArea({ label, ...props }) {
++  return (
++    <label className="block text-sm font-medium">
++      {label}
++      <textarea className={control} rows={3} {...props} />
++    </label>
++  );
++}
+diff --git a/client/src/components/items/ItemCard.jsx b/client/src/components/items/ItemCard.jsx
+new file mode 100644
+index 0000000..1958b99
+--- /dev/null
++++ b/client/src/components/items/ItemCard.jsx
+@@ -0,0 +1,12 @@
++import { Link } from 'react-router';
++
++export default function ItemCard({ item, note }) {
++  return (
++    <Link to={`/items/${item._id}`} className="block min-w-0 break-words rounded-lg border border-slate-200 p-4 hover:border-indigo-500">
++      <p className="text-sm uppercase text-indigo-700">{item.type} · {item.status}</p>
++      <h2 className="font-semibold">{item.name}</h2>
++      <p className="text-sm text-slate-600">{item.category} · {item.location} · {item.date.slice(0, 10)}</p>
++      {note && <p className="text-sm font-medium text-emerald-700">{note}</p>}
++    </Link>
++  );
++}
+diff --git a/client/src/components/layout/Navbar.jsx b/client/src/components/layout/Navbar.jsx
+index ea0bda6..f1dc657 100644
+--- a/client/src/components/layout/Navbar.jsx
++++ b/client/src/components/layout/Navbar.jsx
+@@ -11,6 +11,11 @@ export default function Navbar() {
+         <Link to="/" className="mr-auto text-lg font-bold text-slate-900">LostLink</Link>
+         {user ? (
+           <>
++            <Link to="/browse">Browse</Link>
++            <Link to="/report/lost">Report lost</Link>
++            <Link to="/report/found">Report found</Link>
++            <Link to="/my-reports">My reports</Link>
++            <Link to="/my-claims">My claims</Link>
+             <Link to="/dashboard">Dashboard</Link>
+             <Button type="button" onClick={logout}>Log out</Button>
+           </>
+diff --git a/client/src/hooks/useFetch.js b/client/src/hooks/useFetch.js
+new file mode 100644
+index 0000000..b2247c4
+--- /dev/null
++++ b/client/src/hooks/useFetch.js
+@@ -0,0 +1,19 @@
++import { useCallback, useEffect, useState } from 'react';
++import api, { errorMessage } from '../api/client.js';
++
++export default function useFetch(url) {
++  const [state, setState] = useState({});
++  const [version, setVersion] = useState(0);
++
++  useEffect(() => {
++    if (!url) return undefined;
++    let active = true;
++    api.get(url)
++      .then((r) => active && setState({ url, data: r.data }))
++      .catch((e) => active && setState({ url, error: errorMessage(e) }));
++    return () => { active = false; };
++  }, [url, version]);
++
++  const reload = useCallback(() => setVersion((v) => v + 1), []);
++  return { ...(state.url === url ? state : {}), reload };
++}
+diff --git a/client/src/pages/Browse.jsx b/client/src/pages/Browse.jsx
+new file mode 100644
+index 0000000..e1f7928
+--- /dev/null
++++ b/client/src/pages/Browse.jsx
+@@ -0,0 +1,48 @@
++import { useSearchParams } from 'react-router';
++import { Select } from '../components/items/Fields.jsx';
++import ItemCard from '../components/items/ItemCard.jsx';
++import Button from '../components/ui/Button.jsx';
++import Input from '../components/ui/Input.jsx';
++import useFetch from '../hooks/useFetch.js';
++
++export default function Browse() {
++  const [params, setParams] = useSearchParams();
++  const meta = useFetch('/meta').data;
++  const { data, error } = useFetch(`/items?${params}`);
++  const page = Number(params.get('page')) || 1;
++
++  const change = (key, value) => {
++    const next = new URLSearchParams(params);
++    if (value) next.set(key, value);
++    else next.delete(key);
++    if (key !== 'page') next.delete('page');
++    setParams(next, { replace: true });
++  };
++  const bind = (key) => ({ value: params.get(key) || '', onChange: (e) => change(key, e.target.value) });
++
++  return (
++    <div className="space-y-4">
++      <h1 className="text-2xl font-bold">Browse items</h1>
++      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
++        <Input label="Search" maxLength={80} {...bind('q')} />
++        <Select label="Type" empty="All" options={['lost', 'found']} {...bind('type')} />
++        <Select label="Status" empty="All" options={['open', 'claimed', 'returned']} {...bind('status')} />
++        <Select label="Category" empty="All" options={meta?.categories} {...bind('category')} />
++        <Select label="Location" empty="All" options={meta?.locations} {...bind('location')} />
++      </div>
++      {error && <p role="alert" className="text-red-700">{error}</p>}
++      {!data && !error && <p role="status">Loading…</p>}
++      {data?.items.length === 0 && <p>No items found.</p>}
++      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
++        {data?.items.map((item) => <ItemCard key={item._id} item={item} />)}
++      </div>
++      {data && (
++        <div className="flex items-center gap-3">
++          <Button disabled={page <= 1} onClick={() => change('page', String(page - 1))}>Previous</Button>
++          <span>Page {page} of {data.pages}</span>
++          <Button disabled={page >= data.pages} onClick={() => change('page', String(page + 1))}>Next</Button>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/client/src/pages/Dashboard.jsx b/client/src/pages/Dashboard.jsx
+index 7b04b38..246799f 100644
+--- a/client/src/pages/Dashboard.jsx
++++ b/client/src/pages/Dashboard.jsx
+@@ -1,12 +1,27 @@
++import useFetch from '../hooks/useFetch.js';
+ import { useAuth } from '../context/AuthContext.jsx';
+ 
+ export default function Dashboard() {
+   const { user } = useAuth();
++  const { data, error } = useFetch('/stats');
+ 
+   return (
+-    <>
++    <div className="space-y-6">
+       <h1 className="text-2xl font-bold">Hello, {user.name}</h1>
+-      <p className="mt-2 text-slate-600">You are logged in as {user.email}.</p>
+-    </>
++      {error && <p role="alert">{error}</p>}
++      {data && [['Your reports', data.mine], ['All campus reports', data.all]].map(([title, counts]) => (
++        <section key={title}>
++          <h2 className="mb-2 font-semibold">{title}</h2>
++          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
++            {Object.entries(counts).map(([label, value]) => (
++              <div key={label} className="rounded-lg border border-slate-200 p-4">
++                <dt className="capitalize text-slate-600">{label}</dt>
++                <dd className="text-2xl font-bold">{value}</dd>
++              </div>
++            ))}
++          </dl>
++        </section>
++      ))}
++    </div>
+   );
+ }
+diff --git a/client/src/pages/ItemDetails.jsx b/client/src/pages/ItemDetails.jsx
+new file mode 100644
+index 0000000..6a659e5
+--- /dev/null
++++ b/client/src/pages/ItemDetails.jsx
+@@ -0,0 +1,110 @@
++import { useState } from 'react';
++import { Link, useNavigate, useParams } from 'react-router';
++import api, { errorMessage } from '../api/client.js';
++import Contacts from '../components/claims/Contacts.jsx';
++import { TextArea } from '../components/items/Fields.jsx';
++import ItemCard from '../components/items/ItemCard.jsx';
++import Button from '../components/ui/Button.jsx';
++import useFetch from '../hooks/useFetch.js';
++
++export default function ItemDetails() {
++  const { id } = useParams();
++  const navigate = useNavigate();
++  const details = useFetch(`/items/${id}`);
++  const owner = details.data?.isOwner;
++  const claims = useFetch(owner ? `/items/${id}/claims` : null);
++  const matches = useFetch(owner ? `/items/${id}/matches` : null);
++  const [error, setError] = useState('');
++  const [busy, setBusy] = useState(false);
++
++  if (details.error) return <p role="alert">{details.error}</p>;
++  if (!details.data) return <p role="status">Loading…</p>;
++  const { item, myClaim } = details.data;
++
++  async function run(request, after) {
++    setBusy(true);
++    setError('');
++    try {
++      await request();
++      if (after) after();
++      else {
++        details.reload();
++        claims.reload();
++        matches.reload();
++      }
++    } catch (e) {
++      setError(errorMessage(e));
++    }
++    setBusy(false);
++  }
++  const setStatus = (status) => run(() => api.patch(`/items/${id}/status`, { status }));
++  const remove = () =>
++    window.confirm('Delete this report and its claims?') &&
++    run(() => api.delete(`/items/${id}`), () => navigate('/my-reports'));
++  const claim = (e) => {
++    e.preventDefault();
++    const proof = new FormData(e.currentTarget).get('proof');
++    run(() => api.post(`/items/${id}/claims`, { proof }));
++  };
++
++  return (
++    <div className="space-y-4 break-words">
++      <p className="uppercase text-indigo-700">{item.type} · {item.status}</p>
++      <h1 className="text-2xl font-bold">{item.name}</h1>
++      <p>{item.category} · {item.location} {item.locationDetail} · {item.date.slice(0, 10)}</p>
++      <p className="whitespace-pre-wrap">{item.description}</p>
++      <p className="text-sm text-slate-600">Reported by {item.reportedBy?.name}</p>
++      {error && <p role="alert" className="text-red-700">{error}</p>}
++
++      {owner && (
++        <>
++          {item.hiddenDetail && <p><b>Your private detail:</b> {item.hiddenDetail}</p>}
++          <div className="flex flex-wrap items-center gap-3">
++            <Link to={`/items/${id}/edit`} className="underline">Edit</Link>
++            {item.status !== 'returned' && <Button disabled={busy} onClick={() => setStatus('returned')}>Mark returned</Button>}
++            {item.status !== 'open' && <Button disabled={busy} onClick={() => setStatus('open')}>Reopen</Button>}
++            <Button disabled={busy} onClick={remove}>Delete</Button>
++          </div>
++
++          <h2 className="text-xl font-semibold">Claims</h2>
++          {claims.error && <p role="alert">{claims.error}</p>}
++          {claims.data?.claims.length === 0 && <p>No claims yet.</p>}
++          {claims.data?.claims.map((c) => (
++            <div key={c._id} className="space-y-2 rounded-lg border border-slate-200 p-4">
++              <p><b>{c.claimant?.name}</b> · {c.status}</p>
++              <p>{c.proof}</p>
++              {c.status === 'pending' && ['approved', 'rejected'].map((status) => (
++                <Button key={status} disabled={busy} className="mr-2" onClick={() => run(() => api.patch(`/claims/${c._id}`, { status }))}>
++                  {status === 'approved' ? 'Approve' : 'Reject'}
++                </Button>
++              ))}
++              {c.status === 'approved' && <Contacts claimId={c._id} />}
++            </div>
++          ))}
++
++          <h2 className="text-xl font-semibold">Possible matches</h2>
++          {matches.error && <p role="alert">{matches.error}</p>}
++          {matches.data?.matches.length === 0 && <p>No matches right now.</p>}
++          <div className="grid gap-3 sm:grid-cols-2">
++            {matches.data?.matches.map((m) => (
++              <ItemCard key={m.item._id} item={m.item} note={`${m.score >= 70 ? 'Strong' : 'Possible'} match (${m.score})`} />
++            ))}
++          </div>
++        </>
++      )}
++
++      {!owner && myClaim && (
++        <div>
++          <p>Your claim is <b>{myClaim.status}</b>.</p>
++          {myClaim.status === 'approved' && <Contacts claimId={myClaim._id} />}
++        </div>
++      )}
++      {!owner && !myClaim && item.status === 'open' && (
++        <form onSubmit={claim} className="max-w-lg space-y-3">
++          <TextArea label={item.type === 'found' ? 'This is mine. Describe proof' : 'I found this. Describe what you have'} name="proof" minLength={10} maxLength={500} required />
++          <Button disabled={busy}>Send claim</Button>
++        </form>
++      )}
++    </div>
++  );
++}
+diff --git a/client/src/pages/MyClaims.jsx b/client/src/pages/MyClaims.jsx
+new file mode 100644
+index 0000000..0d62452
+--- /dev/null
++++ b/client/src/pages/MyClaims.jsx
+@@ -0,0 +1,18 @@
++import { Link } from 'react-router';
++import useFetch from '../hooks/useFetch.js';
++
++export default function MyClaims() {
++  const { data, error } = useFetch('/claims/mine');
++  return (
++    <div className="space-y-3">
++      <h1 className="text-2xl font-bold">My claims</h1>
++      {error && <p role="alert">{error}</p>}
++      {data?.claims.length === 0 && <p>You have not sent any claims.</p>}
++      {data?.claims.map((c) => c.item && (
++        <Link key={c._id} to={`/items/${c.item._id}`} className="block break-words rounded-lg border border-slate-200 p-4">
++          <b>{c.item.name}</b> · {c.status}
++        </Link>
++      ))}
++    </div>
++  );
++}
+diff --git a/client/src/pages/MyReports.jsx b/client/src/pages/MyReports.jsx
+new file mode 100644
+index 0000000..6bf3a20
+--- /dev/null
++++ b/client/src/pages/MyReports.jsx
+@@ -0,0 +1,17 @@
++import ItemCard from '../components/items/ItemCard.jsx';
++import useFetch from '../hooks/useFetch.js';
++
++export default function MyReports() {
++  const { data, error } = useFetch('/items/mine');
++  return (
++    <div className="space-y-4">
++      <h1 className="text-2xl font-bold">My reports</h1>
++      <p className="text-slate-600">Open a report to edit, delete, or manage its claims.</p>
++      {error && <p role="alert">{error}</p>}
++      {data?.items.length === 0 && <p>You have no reports yet.</p>}
++      <div className="grid gap-3 sm:grid-cols-2">
++        {data?.items.map((item) => <ItemCard key={item._id} item={item} />)}
++      </div>
++    </div>
++  );
++}
+diff --git a/client/src/pages/ReportItem.jsx b/client/src/pages/ReportItem.jsx
+new file mode 100644
+index 0000000..6a2b0c3
+--- /dev/null
++++ b/client/src/pages/ReportItem.jsx
+@@ -0,0 +1,54 @@
++import { useState } from 'react';
++import { Navigate, useNavigate, useParams } from 'react-router';
++import api, { errorMessage } from '../api/client.js';
++import { Select, TextArea } from '../components/items/Fields.jsx';
++import Button from '../components/ui/Button.jsx';
++import Input from '../components/ui/Input.jsx';
++import useFetch from '../hooks/useFetch.js';
++
++export default function ReportItem() {
++  const { id, type } = useParams();
++  const meta = useFetch('/meta');
++  const existing = useFetch(id && `/items/${id}`);
++  const navigate = useNavigate();
++  const [error, setError] = useState('');
++  const [busy, setBusy] = useState(false);
++  const item = existing.data?.item;
++
++  if (!id && !['lost', 'found'].includes(type)) return <Navigate to="/browse" replace />;
++  if (meta.error || existing.error) return <p role="alert">{meta.error || existing.error}</p>;
++  if (!meta.data || (id && !item)) return <p role="status">Loading…</p>;
++  if (id && !existing.data.isOwner) return <Navigate to={`/items/${id}`} replace />;
++
++  async function submit(event) {
++    event.preventDefault();
++    setBusy(true);
++    setError('');
++    const values = Object.fromEntries(new FormData(event.currentTarget));
++    try {
++      const { data } = id
++        ? await api.patch(`/items/${id}`, values)
++        : await api.post('/items', { ...values, type });
++      navigate(`/items/${data.item._id}`);
++    } catch (e) {
++      setError(errorMessage(e));
++      setBusy(false);
++    }
++  }
++
++  const today = new Date().toLocaleDateString('en-CA');
++  return (
++    <form key={id || type} onSubmit={submit} className="mx-auto max-w-lg space-y-4">
++      <h1 className="text-2xl font-bold">{id ? 'Edit report' : `Report ${type} item`}</h1>
++      {error && <p role="alert" className="text-red-700">{error}</p>}
++      <Input label="Item name" name="name" minLength={2} maxLength={80} required defaultValue={item?.name} />
++      <Select label="Category" name="category" empty="Choose…" options={meta.data.categories} required defaultValue={item?.category} />
++      <Select label="Location" name="location" empty="Choose…" options={meta.data.locations} required defaultValue={item?.location} />
++      <Input label="Room or spot (optional)" name="locationDetail" maxLength={100} defaultValue={item?.locationDetail} />
++      <Input label="Date lost or found" name="date" type="date" max={today} required defaultValue={item?.date.slice(0, 10)} />
++      <TextArea label="Public description" name="description" minLength={10} maxLength={1000} required defaultValue={item?.description} />
++      <TextArea label="Private detail (only you see this)" name="hiddenDetail" maxLength={500} defaultValue={item?.hiddenDetail} />
++      <Button disabled={busy}>{busy ? 'Saving…' : 'Save report'}</Button>
++    </form>
++  );
++}
+diff --git a/server/scripts/test-flow.mjs b/server/scripts/test-flow.mjs
+new file mode 100644
+index 0000000..9254596
+--- /dev/null
++++ b/server/scripts/test-flow.mjs
+@@ -0,0 +1,43 @@
++// Run with the server up: node scripts/test-flow.mjs
++import assert from 'node:assert/strict';
++
++const api = process.env.API_URL || 'http://localhost:5000/api';
++async function call(expected, method, path, token, body) {
++  const res = await fetch(api + path, {
++    method,
++    headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
++    body: body && JSON.stringify(body),
++  });
++  const data = res.status === 204 ? {} : await res.json();
++  assert.equal(res.status, expected, `${method} ${path}: ${JSON.stringify(data)}`);
++  console.log('PASS', expected, method, path.split('?')[0]);
++  return data;
++}
++const signup = async (name) =>
++  (await call(201, 'POST', '/auth/register', null, { name, email: `${name}${Date.now()}@example.com`, password: 'test-password-123' })).token;
++
++const finder = await signup('finder');
++const owner = await signup('owner');
++const base = { category: 'Wallet', location: 'Library', date: new Date().toISOString().slice(0, 10), description: 'Test wallet report' };
++const found = (await call(201, 'POST', '/items', finder, { ...base, type: 'found', name: 'leather wallet', hiddenDetail: 'red sticker' })).item;
++const lost = (await call(201, 'POST', '/items', owner, { ...base, type: 'lost', name: 'black leather wallet' })).item;
++await call(400, 'POST', '/items', owner, { type: 'lost' });
++const search = await call(200, 'GET', '/items?q=leather&category=Wallet&location=Library');
++assert.ok(search.items.some((i) => i._id === found._id));
++assert.ok(search.items.every((i) => !('hiddenDetail' in i)));
++assert.equal((await call(200, 'GET', `/items/${found._id}`, owner)).item.hiddenDetail, undefined);
++await call(403, 'PATCH', `/items/${found._id}`, owner, { name: 'hijacked' });
++const { matches } = await call(200, 'GET', `/items/${lost._id}/matches`, owner);
++assert.ok(matches.some((m) => m.item._id === found._id && m.score >= 70));
++await call(403, 'POST', `/items/${found._id}/claims`, finder, { proof: 'This is my own report' });
++const { claim } = await call(201, 'POST', `/items/${found._id}/claims`, owner, { proof: 'It has a red sticker inside' });
++await call(409, 'POST', `/items/${found._id}/claims`, owner, { proof: 'Sending a second claim' });
++await call(403, 'GET', `/claims/${claim._id}/contact`, owner);
++await call(403, 'PATCH', `/claims/${claim._id}`, owner, { status: 'approved' });
++await call(200, 'PATCH', `/claims/${claim._id}`, finder, { status: 'approved' });
++await call(200, 'GET', `/claims/${claim._id}/contact`, owner);
++await call(200, 'PATCH', `/items/${found._id}/status`, finder, { status: 'returned' });
++assert.equal((await call(200, 'GET', '/stats', finder)).mine.returned, 1);
++await call(204, 'DELETE', `/items/${found._id}`, finder);
++await call(204, 'DELETE', `/items/${lost._id}`, owner);
++console.log('All checks passed. Two test users remain in the database.');
+diff --git a/server/src/app.js b/server/src/app.js
+index 8f53c33..449518f 100644
+--- a/server/src/app.js
++++ b/server/src/app.js
+@@ -3,6 +3,8 @@ import express from 'express';
+ import { env } from './config/env.js';
+ import { errorHandler, notFound } from './middleware/errorHandler.js';
+ import authRoutes from './routes/auth.routes.js';
++import claimRoutes from './routes/claim.routes.js';
++import itemRoutes from './routes/item.routes.js';
+ import metaRoutes from './routes/meta.routes.js';
+ 
+ const app = express();
+@@ -12,6 +14,8 @@ app.use(express.json({ limit: '100kb' }));
+ 
+ app.use('/api', metaRoutes);
+ app.use('/api/auth', authRoutes);
++app.use('/api/items', itemRoutes);
++app.use('/api/claims', claimRoutes);
+ 
+ app.use(notFound);
+ app.use(errorHandler);
+diff --git a/server/src/config/constants.js b/server/src/config/constants.js
+new file mode 100644
+index 0000000..25c2fe3
+--- /dev/null
++++ b/server/src/config/constants.js
+@@ -0,0 +1,4 @@
++export const TYPES = ['lost', 'found'];
++export const STATUSES = ['open', 'claimed', 'returned'];
++export const CATEGORIES = ['ID Card', 'Wallet', 'Phone', 'Earphones', 'Books', 'Keys', 'Bag', 'Other'];
++export const LOCATIONS = ['Library', 'Canteen', 'Classroom Block', 'Laboratory', 'Hostel', 'Sports Ground', 'Parking', 'Auditorium', 'Other'];
+diff --git a/server/src/controllers/claim.controller.js b/server/src/controllers/claim.controller.js
+new file mode 100644
+index 0000000..99a543e
+--- /dev/null
++++ b/server/src/controllers/claim.controller.js
+@@ -0,0 +1,55 @@
++import Claim from '../models/Claim.js';
++import Item from '../models/Item.js';
++import { ApiError } from '../utils/ApiError.js';
++import { findOwnItem } from './item.controller.js';
++
++export async function createClaim(req, res) {
++  const item = await Item.findById(req.params.id);
++  if (!item) throw new ApiError(404, 'Item not found');
++  if (item.reportedBy.equals(req.user._id)) throw new ApiError(403, 'You cannot claim your own report');
++  if (item.status !== 'open') throw new ApiError(409, 'This item is no longer open');
++  if (await Claim.exists({ item: item._id, claimant: req.user._id })) {
++    throw new ApiError(409, 'You have already sent a claim for this item');
++  }
++  const claim = await Claim.create({ item: item._id, claimant: req.user._id, proof: req.body.proof });
++  res.status(201).json({ claim });
++}
++
++export async function itemClaims(req, res) {
++  const item = await findOwnItem(req.params.id, req.user);
++  res.json({ claims: await Claim.find({ item: item._id }).populate('claimant', 'name').sort({ createdAt: -1 }) });
++}
++
++export async function myClaims(req, res) {
++  res.json({ claims: await Claim.find({ claimant: req.user._id }).populate('item', 'name type status').sort({ createdAt: -1 }) });
++}
++
++export async function decideClaim(req, res) {
++  const claim = await Claim.findById(req.params.id);
++  if (!claim) throw new ApiError(404, 'Claim not found');
++  await findOwnItem(claim.item, req.user);
++  if (claim.status !== 'pending') throw new ApiError(409, 'This claim was already decided');
++
++  if (req.body.status === 'approved') {
++    // Conditional update: only one claim can take an open item.
++    const taken = await Item.findOneAndUpdate({ _id: claim.item, status: 'open' }, { status: 'claimed' });
++    if (!taken) throw new ApiError(409, 'This item is no longer open');
++    await Claim.updateMany(
++      { item: claim.item, _id: { $ne: claim._id }, status: 'pending' },
++      { status: 'rejected', decidedAt: new Date() },
++    );
++  }
++  claim.set({ status: req.body.status, decidedAt: new Date() });
++  await claim.save();
++  res.json({ claim });
++}
++
++export async function contacts(req, res) {
++  const claim = await Claim.findById(req.params.id).populate('claimant');
++  const item = claim && (await Item.findById(claim.item).populate('reportedBy'));
++  if (!item) throw new ApiError(404, 'Claim not found');
++  const allowed = [claim.claimant, item.reportedBy].some((u) => u._id.equals(req.user._id));
++  if (!allowed || claim.status !== 'approved') throw new ApiError(403, 'Contacts are not available');
++  const pick = ({ name, email, phone }) => ({ name, email, phone });
++  res.json({ reporter: pick(item.reportedBy), claimant: pick(claim.claimant) });
++}
+diff --git a/server/src/controllers/item.controller.js b/server/src/controllers/item.controller.js
+new file mode 100644
+index 0000000..3955e8e
+--- /dev/null
++++ b/server/src/controllers/item.controller.js
+@@ -0,0 +1,96 @@
++import { matchedData } from 'express-validator';
++import Claim from '../models/Claim.js';
++import Item from '../models/Item.js';
++import { ApiError } from '../utils/ApiError.js';
++import { score } from '../utils/matching.js';
++
++export async function findOwnItem(id, user) {
++  const item = await Item.findById(id).select('+hiddenDetail');
++  if (!item) throw new ApiError(404, 'Item not found');
++  if (!item.reportedBy.equals(user._id)) throw new ApiError(403, 'This is not your report');
++  return item;
++}
++
++export async function listItems(req, res) {
++  const { q, page = 1, ...rest } = matchedData(req, { locations: ['query'] });
++  const filter = Object.fromEntries(Object.entries(rest).filter(([, v]) => v));
++  if (q) {
++    const regex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
++    filter.$or = [{ name: regex }, { description: regex }];
++  }
++  const limit = 12;
++  const [items, total] = await Promise.all([
++    Item.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
++    Item.countDocuments(filter),
++  ]);
++  res.json({ items, page: Number(page), pages: Math.ceil(total / limit) || 1 });
++}
++
++export async function myItems(req, res) {
++  res.json({ items: await Item.find({ reportedBy: req.user._id }).sort({ createdAt: -1 }) });
++}
++
++export async function getItem(req, res) {
++  const item = await Item.findById(req.params.id).select('+hiddenDetail').populate('reportedBy', 'name');
++  if (!item) throw new ApiError(404, 'Item not found');
++  const isOwner = Boolean(item.reportedBy?._id.equals(req.user._id));
++  const data = item.toObject();
++  if (!isOwner) delete data.hiddenDetail;
++  const myClaim = await Claim.findOne({ item: item._id, claimant: req.user._id });
++  res.json({ item: data, isOwner, myClaim });
++}
++
++export async function createItem(req, res) {
++  const item = await Item.create({ ...matchedData(req, { locations: ['body'] }), reportedBy: req.user._id });
++  res.status(201).json({ item });
++}
++
++export async function updateItem(req, res) {
++  const item = await findOwnItem(req.params.id, req.user);
++  item.set(matchedData(req, { locations: ['body'] }));
++  await item.save();
++  res.json({ item });
++}
++
++export async function setStatus(req, res) {
++  const item = await findOwnItem(req.params.id, req.user);
++  item.status = req.body.status;
++  await item.save();
++  // Reopening withdraws an approval; returning closes pending claims.
++  const stale = item.status === 'open' ? 'approved' : 'pending';
++  await Claim.updateMany({ item: item._id, status: stale }, { status: 'rejected', decidedAt: new Date() });
++  res.json({ item });
++}
++
++export async function deleteItem(req, res) {
++  const item = await findOwnItem(req.params.id, req.user);
++  await Claim.deleteMany({ item: item._id });
++  await item.deleteOne();
++  res.status(204).end();
++}
++
++export async function matches(req, res) {
++  const item = await findOwnItem(req.params.id, req.user);
++  if (item.status !== 'open') return res.json({ matches: [] });
++  const others = await Item.find({
++    type: item.type === 'lost' ? 'found' : 'lost',
++    status: 'open',
++    reportedBy: { $ne: req.user._id },
++  }).sort({ createdAt: -1 }).limit(500);
++  const found = others
++    .map((other) => ({ item: other, score: score(item, other) }))
++    .filter((m) => m.score >= 40)
++    .sort((a, b) => b.score - a.score)
++    .slice(0, 10);
++  res.json({ matches: found });
++}
++
++export async function stats(req, res) {
++  const count = async (base) => {
++    const [total, lost, found, returned] = await Promise.all(
++      [{}, { type: 'lost' }, { type: 'found' }, { status: 'returned' }].map((f) => Item.countDocuments({ ...base, ...f })),
++    );
++    return { total, lost, found, returned };
++  };
++  res.json({ all: await count({}), mine: await count({ reportedBy: req.user._id }) });
++}
+diff --git a/server/src/models/Claim.js b/server/src/models/Claim.js
+new file mode 100644
+index 0000000..f29db01
+--- /dev/null
++++ b/server/src/models/Claim.js
+@@ -0,0 +1,16 @@
++import mongoose from 'mongoose';
++
++const ref = (model) => ({ type: mongoose.Schema.Types.ObjectId, ref: model, required: true });
++const schema = new mongoose.Schema(
++  {
++    item: ref('Item'),
++    claimant: ref('User'),
++    proof: { type: String, required: true, trim: true, minlength: 10, maxlength: 500 },
++    status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
++    decidedAt: Date,
++  },
++  { timestamps: true },
++);
++schema.index({ item: 1, claimant: 1 }, { unique: true });
++
++export default mongoose.model('Claim', schema);
+diff --git a/server/src/models/Item.js b/server/src/models/Item.js
+new file mode 100644
+index 0000000..ace6882
+--- /dev/null
++++ b/server/src/models/Item.js
+@@ -0,0 +1,23 @@
++import mongoose from 'mongoose';
++import { CATEGORIES, LOCATIONS, STATUSES, TYPES } from '../config/constants.js';
++
++const schema = new mongoose.Schema(
++  {
++    type: { type: String, enum: TYPES, required: true, immutable: true },
++    name: { type: String, required: true, trim: true, minlength: 2, maxlength: 80 },
++    category: { type: String, enum: CATEGORIES, required: true },
++    description: { type: String, required: true, trim: true, minlength: 10, maxlength: 1000 },
++    location: { type: String, enum: LOCATIONS, required: true },
++    locationDetail: { type: String, trim: true, maxlength: 100 },
++    date: { type: Date, required: true },
++    hiddenDetail: { type: String, trim: true, maxlength: 500, select: false },
++    status: { type: String, enum: STATUSES, default: 'open' },
++    reportedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
++  },
++  { timestamps: true },
++);
++schema.index({ type: 1, status: 1, category: 1 });
++schema.index({ reportedBy: 1 });
++schema.index({ createdAt: -1 });
++
++export default mongoose.model('Item', schema);
+diff --git a/server/src/routes/claim.routes.js b/server/src/routes/claim.routes.js
+new file mode 100644
+index 0000000..ce41b9b
+--- /dev/null
++++ b/server/src/routes/claim.routes.js
+@@ -0,0 +1,13 @@
++import { Router } from 'express';
++import { contacts, decideClaim, myClaims } from '../controllers/claim.controller.js';
++import { requireAuth } from '../middleware/auth.js';
++import { validate } from '../middleware/validate.js';
++import { decisionRules } from '../validators/item.validator.js';
++
++const router = Router();
++router.use(requireAuth);
++router.get('/mine', myClaims);
++router.patch('/:id', decisionRules, validate, decideClaim);
++router.get('/:id/contact', contacts);
++
++export default router;
+diff --git a/server/src/routes/item.routes.js b/server/src/routes/item.routes.js
+new file mode 100644
+index 0000000..acb36da
+--- /dev/null
++++ b/server/src/routes/item.routes.js
+@@ -0,0 +1,21 @@
++import { Router } from 'express';
++import { createClaim, itemClaims } from '../controllers/claim.controller.js';
++import * as items from '../controllers/item.controller.js';
++import { requireAuth } from '../middleware/auth.js';
++import { validate } from '../middleware/validate.js';
++import * as rules from '../validators/item.validator.js';
++
++const router = Router();
++
++router.get('/', rules.listRules, validate, items.listItems);
++router.post('/', requireAuth, rules.createRules, validate, items.createItem);
++router.get('/mine', requireAuth, items.myItems);
++router.get('/:id', requireAuth, items.getItem);
++router.patch('/:id', requireAuth, rules.updateRules, validate, items.updateItem);
++router.delete('/:id', requireAuth, items.deleteItem);
++router.patch('/:id/status', requireAuth, rules.statusRules, validate, items.setStatus);
++router.get('/:id/matches', requireAuth, items.matches);
++router.post('/:id/claims', requireAuth, rules.claimRules, validate, createClaim);
++router.get('/:id/claims', requireAuth, itemClaims);
++
++export default router;
+diff --git a/server/src/routes/meta.routes.js b/server/src/routes/meta.routes.js
+index 57cb9b5..ced2569 100644
+--- a/server/src/routes/meta.routes.js
++++ b/server/src/routes/meta.routes.js
+@@ -1,5 +1,8 @@
+ import { Router } from 'express';
+ import mongoose from 'mongoose';
++import { CATEGORIES, LOCATIONS } from '../config/constants.js';
++import { stats } from '../controllers/item.controller.js';
++import { requireAuth } from '../middleware/auth.js';
+ 
+ const router = Router();
+ 
+@@ -11,4 +14,7 @@ router.get('/health', (req, res) => {
+   });
+ });
+ 
++router.get('/meta', (req, res) => res.json({ categories: CATEGORIES, locations: LOCATIONS }));
++router.get('/stats', requireAuth, stats);
++
+ export default router;
+diff --git a/server/src/utils/matching.js b/server/src/utils/matching.js
+new file mode 100644
+index 0000000..9eff42f
+--- /dev/null
++++ b/server/src/utils/matching.js
+@@ -0,0 +1,24 @@
++const pairs = (text) =>
++  text.toLowerCase().split(/\s+/).flatMap((w) => Array.from({ length: Math.max(w.length - 1, 0) }, (_, i) => w.slice(i, i + 2)));
++
++export function similarity(a, b) {
++  const left = pairs(a);
++  const right = pairs(b);
++  const total = left.length + right.length;
++  let shared = 0;
++  for (const pair of left) {
++    const i = right.indexOf(pair);
++    if (i >= 0) {
++      shared += 1;
++      right.splice(i, 1);
++    }
++  }
++  return total ? (2 * shared) / total : 0;
++}
++
++export function score(a, b) {
++  const [lost, found] = a.type === 'lost' ? [a, b] : [b, a];
++  if (lost.date - found.date > 864e5) return 0;
++  return Math.round(similarity(a.name, b.name) * 50) +
++    (a.category === b.category ? 30 : 0) + (a.location === b.location ? 20 : 0);
++}
+diff --git a/server/src/validators/item.validator.js b/server/src/validators/item.validator.js
+new file mode 100644
+index 0000000..5df1e2d
+--- /dev/null
++++ b/server/src/validators/item.validator.js
+@@ -0,0 +1,36 @@
++import { body, query } from 'express-validator';
++import { CATEGORIES, LOCATIONS, STATUSES, TYPES } from '../config/constants.js';
++
++const str = (chain) => chain.isString().withMessage('Text is required').bail().trim();
++const length = (chain, min, max) =>
++  chain.isLength({ min, max }).withMessage(`Must be ${min} to ${max} characters`);
++const oneOf = (chain, list) => chain.isIn(list).withMessage('Choose a listed value');
++
++function itemRules(partial) {
++  const field = (name) => str(partial ? body(name).optional() : body(name));
++  return [
++    length(field('name'), 2, 80),
++    length(field('description'), 10, 1000),
++    oneOf(field('category'), CATEGORIES),
++    oneOf(field('location'), LOCATIONS),
++    // 14 hours of slack covers time zones ahead of UTC.
++    field('date').isISO8601().withMessage('Enter a valid date').bail()
++      .custom((v) => Date.parse(v) <= Date.now() + 14 * 3600e3).withMessage('Date cannot be in the future'),
++    length(str(body('locationDetail').optional()), 0, 100),
++    length(str(body('hiddenDetail').optional()), 0, 500),
++  ];
++}
++
++export const createRules = [oneOf(str(body('type')), TYPES), ...itemRules(false)];
++export const updateRules = itemRules(true);
++export const listRules = [
++  length(str(query('q').optional()), 0, 80),
++  oneOf(str(query('type').optional({ values: 'falsy' })), TYPES),
++  oneOf(str(query('category').optional({ values: 'falsy' })), CATEGORIES),
++  oneOf(str(query('location').optional({ values: 'falsy' })), LOCATIONS),
++  oneOf(str(query('status').optional({ values: 'falsy' })), STATUSES),
++  query('page').optional().isInt({ min: 1, max: 10000 }),
++];
++export const statusRules = [oneOf(str(body('status')), ['open', 'returned'])];
++export const claimRules = [length(str(body('proof')), 10, 500)];
++export const decisionRules = [oneOf(str(body('status')), ['approved', 'rejected'])];
