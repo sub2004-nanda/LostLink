@@ -27,3 +27,10 @@ The architecture findings were reviewed against the project structure and existi
 **Code Changes:** No direct modifications were made by this architecture analysis.
 
 **Evidence:** Attach the screenshot of the actual Code0 analysis.
+
+<img width="1299" height="679" alt="Screenshot 2026-12-23 180158" src="https://github.com/user-attachments/assets/7ba7434f-f2d9-4b99-91d1-2a7d38960797" />
+
+<img width="1291" height="664" alt="Screenshot 2026-12-23 185906" src="https://github.com/user-attachments/assets/5653ad02-1a24-4ab4-8adc-f3639597f587" />
+<img width="1296" height="741" alt="Screenshot 2026-12-23 185955" src="https://github.com/user-attachments/assets/73d20dcd-fcee-4280-894b-83b5f355df02" />
+
+
