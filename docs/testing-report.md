@@ -93,3 +93,11 @@ Status: Passed.
 The main LostLink application workflows have been manually tested successfully.
 
 Further backend authorization, security, and edge-case testing should be completed before final deployment.
+
+<img width="995" height="565" alt="image" src="https://github.com/user-attachments/assets/d6f4b6e9-71da-4c15-9a43-d170b61ff885" />
+<img width="1080" height="609" alt="image" src="https://github.com/user-attachments/assets/208267b5-6500-43ce-aed0-289aa4316f74" />
+<img width="971" height="614" alt="image" src="https://github.com/user-attachments/assets/3265c861-2781-4932-bdf6-93c864fd002a" />
+<img width="1178" height="558" alt="image" src="https://github.com/user-attachments/assets/3bb2224e-78b2-4e65-bb2b-0b833c4cfea4" />
+
+
+
