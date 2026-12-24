@@ -217,3 +217,9 @@ Further Code0 reviews and their outcomes will be documented in `docs/codezero-lo
 ## Author
 
 Developed as a campus lost and found management project using the MERN stack.
+<img width="1299" height="679" alt="Screenshot 2026-12-23 180158" src="https://github.com/user-attachments/assets/9db13b9a-649d-46c7-9c6e-a2e8076905cc" />
+<img width="1291" height="664" alt="Screenshot 2026-12-23 185906" src="https://github.com/user-attachments/assets/7b7d73d9-b29f-494e-b3ab-b4021308a374" />
+<img width="1365" height="748" alt="Screenshot 2026-12-23 185920" src="https://github.com/user-attachments/assets/46cb20eb-547a-4f03-8920-60fe793147bc" />
+<img width="995" height="565" alt="Screenshot 2026-12-24 140648" src="https://github.com/user-attachments/assets/0ead0fcb-36ba-4aeb-aea7-6afdd9682ebf" />
+<img width="1080" height="609" alt="Screenshot 2026-12-24 140837" src="https://github.com/user-attachments/assets/10e75624-8bdb-4adf-bc45-c9a936946d37" />
+<img width="1178" height="558" alt="Screenshot 2026-12-24 141025" src="https://github.com/user-attachments/assets/79197e28-c85a-4cf9-940d-f84360819c0d" />
